@@ -1,0 +1,50 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: laravel-migration-job
+  namespace: default
+  annotations:
+    # デプロイごとに Job を再作成しやすくするためのアノテーション（任意）
+    "helm.sh/hook": post-install,post-upgrade
+spec:
+  # 失敗したときに自動でリトライしない（無限ループ防止）
+  backoffLimit: 1
+  template:
+    spec:
+      serviceAccountName: laravel-ksa
+      restartPolicy: Never
+      containers:
+        - name: migration
+          image: asia-northeast1-docker.pkg.dev/third-index-273522/laravel-repo/app:latest
+          command: ["php", "artisan", "migrate", "--force"]
+          env:
+            - name: APP_ENV
+              value: "production"
+            - name: APP_DEBUG
+              value: "false"
+            - name: DB_CONNECTION
+              value: "mysql"
+            - name: DB_HOST
+              value: "127.0.0.1"
+            - name: DB_PORT
+              value: "3306"
+            - name: DB_DATABASE
+              value: "laravel"
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: laravel-db-credentials
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: laravel-db-credentials
+                  key: password
+        # Cloud SQL Auth Proxy サイドカー（DBに接続するため必要）
+        - name: cloud-sql-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.0
+          args:
+            - "--private-ip"
+            - "third-index-273522:asia-northeast1:laravel-mysql"
+          securityContext:
+            runAsNonRoot: true
